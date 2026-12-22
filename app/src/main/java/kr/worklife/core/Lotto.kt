@@ -21,6 +21,7 @@ data class LottoOptions(
     val coldCount: Int = -1,              // 콜드 번호(최근 적게 나온 15개) 몇 개
     val zones: List<Int> = List(5) { -1 }, // 번호대별 개수 [1~9, 10번대, 20번대, 30번대, 40번대] (-1 = 상관없음)
     val statWindow: Int = 50,             // 핫·콜드 기준: 최근 n회
+    val realistic: Boolean = false,       // 실전형: 실제 추첨처럼 생기고 남들과 덜 겹치는 조합 (당첨 확률을 높이진 않음)
 )
 
 object Lotto {
@@ -66,7 +67,7 @@ object Lotto {
         // 조건이 빡빡하면 덜 중요한 것부터 하나씩 풀어서라도 결과를 냄 (합계 → 연속 → 홀짝 → 번호대 → 핫·콜드)
         val relax = listOf(o, o.copy(sumRange = false), o.copy(sumRange = false, maxConsecutive = 0),
             o.copy(sumRange = false, maxConsecutive = 0, balanceOddEven = false),
-            o.copy(sumRange = false, maxConsecutive = 0, balanceOddEven = false, zones = List(5) { -1 }))
+            o.copy(sumRange = false, maxConsecutive = 0, balanceOddEven = false, zones = List(5) { -1 }, realistic = false))
         for (oo in relax) repeat(if (oo === o) 6000 else 1500) {
             val pick = (pool.shuffled(rnd).take(6 - fixed.size) + fixed).sorted()
             if (ok(pick, oo)) return pick
@@ -81,6 +82,25 @@ object Lotto {
         if (o.hotCount >= 0 && hotSet.isNotEmpty() && p.count { it in hotSet } != o.hotCount) return false
         if (o.coldCount >= 0 && coldSet.isNotEmpty() && p.count { it in coldSet } != o.coldCount) return false
         for (z in 0..4) { val want = o.zones.getOrElse(z) { -1 }; if (want >= 0 && p.count { zoneOf(it) == z } != want) return false }
+        if (o.realistic && !looksReal(p)) return false
+        return true
+    }
+
+    /**
+     * 실전형 조합인지: 실제 추첨에서 흔한 모양이면서, 사람들이 많이 고르는 '예쁜' 조합은 피함.
+     *  당첨 확률을 올리는 게 아니라, 당첨 시 같은 번호를 적게 겹쳐 당첨금을 덜 나누게 하려는 것.
+     */
+    fun looksReal(p: List<Int>): Boolean {
+        if (p.size != 6) return true
+        val s = p.sum(); if (s < 100 || s > 175) return false            // 합계가 치우친 조합 제외 (역대 당첨 대부분이 이 구간)
+        val odd = p.count { it % 2 == 1 }; if (odd < 2 || odd > 4) return false  // 홀짝 쏠림 제외
+        if (longestRun(p) > 2) return false                               // 3연속 이상 제외
+        if (p.count { it >= 32 } < 2) return false                        // 생일(1~31)에 몰린 번호 제외
+        if ((0..4).any { z -> p.count { zoneOf(it) == z } >= 4 }) return false   // 한 번호대에 4개 이상 몰림 제외
+        if (p.last() - p.first() < 20) return false                       // 너무 좁은 구간에 몰린 것 제외
+        val gaps = p.zipWithNext { a, b -> b - a }
+        if (gaps.distinct().size == 1) return false                       // 등차수열(규칙적) 제외
+        if (p.all { it % 5 == 0 } || p.all { it % 3 == 0 }) return false  // 전부 5의 배수·3의 배수 같은 조합 제외
         return true
     }
 

@@ -162,7 +162,7 @@ private fun LottoGenerate(latest: LottoDraw?, draws: List<LottoDraw>, goMine: ()
     SCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("게임 수", fontSize = 14.sp, modifier = Modifier.weight(1f))
-            (1..5).forEach { n -> FilterChip(games == n, { games = n }, label = { Text("$n") }, modifier = Modifier.padding(start = 4.dp)) }
+            (5..10).forEach { n -> FilterChip(games == n, { games = n }, label = { Text("$n") }, modifier = Modifier.padding(start = 3.dp)) }
         }
         Button(onClick = {
             result = (0 until games).map { Lotto.generate(opt, latest, hot = hc.first, cold = hc.second) }
@@ -174,6 +174,7 @@ private fun LottoGenerate(latest: LottoDraw?, draws: List<LottoDraw>, goMine: ()
         val active = listOfNotNull(
             opt.fixed.takeIf { it.isNotEmpty() }?.let { "고정 ${it.sorted().joinToString(",")}" },
             opt.exclude.takeIf { it.isNotEmpty() }?.let { "제외 ${it.size}개" },
+            if (opt.realistic) "실전형" else null,
             if (opt.balanceOddEven) "홀짝 균형" else null, if (opt.sumRange) "합계 100~175" else null,
             if (opt.maxConsecutive > 0) "연속 ${opt.maxConsecutive}개까지" else null, if (opt.avoidLastDraw) "지난 번호 빼기" else null,
             if (opt.hotCount >= 0 || opt.coldCount >= 0) "핫${if (opt.hotCount >= 0) opt.hotCount else "-"}·콜드${if (opt.coldCount >= 0) opt.coldCount else "-"}" else null,
@@ -190,6 +191,9 @@ private fun LottoGenerate(latest: LottoDraw?, draws: List<LottoDraw>, goMine: ()
                     else -> if (opt.fixed.size < 5) saveOpt(opt.copy(fixed = opt.fixed + n)) else saveOpt(opt.copy(exclude = opt.exclude + n))
                 }
             }
+            SwitchRow("실전형 (실제 추첨처럼·남들과 덜 겹치게)", opt.realistic) { saveOpt(opt.copy(realistic = it)) }
+            if (opt.realistic) Text("당첨 확률이 올라가진 않아요. 생일·연속·규칙적인 '예쁜' 조합을 피해, 당첨 시 당첨금을 덜 나누게 해줘요.",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
             SwitchRow("홀짝 균형 (2:4 ~ 4:2)", opt.balanceOddEven) { saveOpt(opt.copy(balanceOddEven = it)) }
             SwitchRow("합계 100~175 (당첨의 약 70%)", opt.sumRange) { saveOpt(opt.copy(sumRange = it)) }
             SwitchRow("연속 번호 2개까지만", opt.maxConsecutive == 2) { saveOpt(opt.copy(maxConsecutive = if (it) 2 else 0)) }

@@ -3,6 +3,7 @@ package kr.worklife.bg
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
@@ -12,10 +13,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageReference
 import kr.worklife.data.Repo
 import kr.worklife.data.RepoDump
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
@@ -133,12 +137,79 @@ object Cloud {
         }.getOrElse { "복원 실패: ${it.message ?: it.javaClass.simpleName}" }
     }
 
+    // ───────────────────────── 여행 사진 서버 백업 (Firebase Storage) ─────────────────────────
+    //  기록(Firestore)과 달리 사진은 용량이 커서 Storage에 올림. users/{uid}/travel/{여행번호}/{파일}.jpg
+    //  한 번 올린 사진은 바뀌지 않으니 올린 목록(파일명+크기)을 기기에 적어두고 새 사진만 올림
+
+    fun photoBackupOn(ctx: Context) = prefs(ctx).getBoolean("photoBackup", false)
+    fun setPhotoBackupOn(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("photoBackup", v).apply() }
+    fun lastPhotoBackup(ctx: Context): String = prefs(ctx).getString("photoBackupAt", "") ?: ""
+
+    private fun travelDir(ctx: Context) = File(ctx.filesDir, "travel")
+    private fun storageAvailable(ctx: Context) = configured(ctx) && runCatching { FirebaseStorage.getInstance() != null }.getOrDefault(false)
+    private fun storageRoot(uid: String): StorageReference = FirebaseStorage.getInstance().reference.child("users/$uid/travel")
+
+    /** 사진 백업 (백그라운드 스레드에서). 새로 생긴 사진만 올림 */
+    fun backupPhotos(ctx: Context): String {
+        val u = user(ctx) ?: return "로그인이 필요해요"
+        if (!storageAvailable(ctx)) return "사진 저장소(Storage)를 쓸 수 없어요"
+        return runCatching {
+            val root = travelDir(ctx)
+            val files = if (root.exists()) root.walkTopDown().filter { it.isFile }.toList() else emptyList()
+            if (files.isEmpty()) return "백업할 사진이 없어요"
+            val done = JSONObject(prefs(ctx).getString("photoUploaded", "{}") ?: "{}")
+            val base = storageRoot(u.uid)
+            var up = 0; var skip = 0; var fail = 0
+            for (f in files) {
+                val rel = f.relativeTo(root).path.replace('\\', '/')
+                val sig = f.length().toString()
+                if (done.optString(rel) == sig) { skip++; continue }
+                val ok = runCatching { Tasks.await(base.child(rel).putFile(Uri.fromFile(f)), 120, TimeUnit.SECONDS) }.isSuccess
+                if (ok) { done.put(rel, sig); up++ } else fail++
+            }
+            prefs(ctx).edit().putString("photoUploaded", done.toString())
+                .putString("photoBackupAt", LocalDateTime.now().withNano(0).toString()).apply()
+            "사진 백업 완료 · 새로 ${up}장" + (if (skip > 0) " · 이미 ${skip}장" else "") + (if (fail > 0) " · 실패 ${fail}장" else "")
+        }.getOrElse { "사진 백업 실패: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    /** 사진 복원 (백그라운드 스레드에서): 서버에 있는데 폰에 없는 사진을 내려받음 (새 폰) */
+    fun restorePhotos(ctx: Context): String {
+        val u = user(ctx) ?: return "로그인이 필요해요"
+        if (!storageAvailable(ctx)) return "사진 저장소(Storage)를 쓸 수 없어요"
+        return runCatching {
+            val base = storageRoot(u.uid)
+            val basePath = base.path.removePrefix("/")
+            val items = mutableListOf<StorageReference>()
+            fun collect(ref: StorageReference) {
+                val res = Tasks.await(ref.listAll(), 60, TimeUnit.SECONDS)
+                items += res.items
+                res.prefixes.forEach { collect(it) }
+            }
+            collect(base)
+            if (items.isEmpty()) return "서버에 사진 백업이 없어요"
+            val root = travelDir(ctx); root.mkdirs()
+            val done = JSONObject(prefs(ctx).getString("photoUploaded", "{}") ?: "{}")
+            var down = 0; var skip = 0; var fail = 0
+            for (ref in items) {
+                val rel = ref.path.removePrefix("/").removePrefix(basePath).removePrefix("/").ifEmpty { ref.name }
+                val out = File(root, rel)
+                if (out.exists() && out.length() > 0) { skip++; done.put(rel, out.length().toString()); continue }
+                out.parentFile?.mkdirs()
+                val ok = runCatching { Tasks.await(ref.getFile(out), 120, TimeUnit.SECONDS); out.length() > 0 }.getOrDefault(false)
+                if (ok) { done.put(rel, out.length().toString()); down++ } else fail++
+            }
+            prefs(ctx).edit().putString("photoUploaded", done.toString()).apply()
+            "사진 복원 완료 · ${down}장" + (if (skip > 0) " · 이미 ${skip}장" else "") + (if (fail > 0) " · 실패 ${fail}장" else "")
+        }.getOrElse { "사진 복원 실패: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
     /** 자동 백업: 로그인돼 있고 마지막 백업이 20시간 넘었으면 (앱 열 때 백그라운드) */
     fun autoBackup(ctx: Context) {
         if (user(ctx) == null) return
         val last = lastBackup(ctx).let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
         if (last != null && last.isAfter(LocalDateTime.now().minusHours(20))) return
-        Thread { runCatching { backup(ctx) } }.start()
+        Thread { runCatching { backup(ctx); if (photoBackupOn(ctx)) runCatching { backupPhotos(ctx) } } }.start()
     }
 
     fun signInActivityResultOk(code: Int) = code == Activity.RESULT_OK || code == Activity.RESULT_CANCELED

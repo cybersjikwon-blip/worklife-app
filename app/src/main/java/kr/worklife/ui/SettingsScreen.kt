@@ -105,7 +105,22 @@ private fun CloudCard(bump: () -> Unit) {
                     if (r.startsWith("ASK:")) { askRestore = r.removePrefix("ASK:"); msg = null } } }, enabled = !busy) { Text("서버에서 복원") }
                 TextButton(onClick = { Cloud.signOut(ctx); ver++; msg = "로그아웃했어요" }, enabled = !busy) { Text("로그아웃") }
             }
-            Text("사진은 폰에 저장돼요 → 아래 [내보내기 백업]으로 함께 보관하세요.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+            // 여행 사진 서버 백업 (Storage)
+            var photoOn by remember(ver) { mutableStateOf(Cloud.photoBackupOn(ctx)) }
+            SwitchRow("여행 사진도 서버에 백업", photoOn) {
+                photoOn = it; Cloud.setPhotoBackupOn(ctx, it)
+                if (it) bg("사진 백업 중…", { Cloud.backupPhotos(ctx) })
+            }
+            if (photoOn) {
+                val pLast = Cloud.lastPhotoBackup(ctx)
+                Text(if (pLast.isBlank()) "사진: 아직 백업 전" else "사진 마지막 백업 ${pLast.take(16).replace('T', ' ')}", fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+                Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { bg("사진 백업 중…", { Cloud.backupPhotos(ctx) }) }, enabled = !busy) { Text("사진 백업") }
+                    OutlinedButton(onClick = { bg("사진 복원 중…", { Cloud.restorePhotos(ctx) }) { bump() } }, enabled = !busy) { Text("사진 복원") }
+                }
+                Text("사진은 작게 줄여 올려요(장당 약 300KB). 무료 5GB로 약 1만 6천 장까지 돼요.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+            } else Text("사진은 폰에만 있어요. 켜면 서버(Storage)에도 백업돼 폰을 바꿔도 사진까지 복원돼요. (아래 [내보내기]로 파일 보관도 가능)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
         }
         msg?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
     }
