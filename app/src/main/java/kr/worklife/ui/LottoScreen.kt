@@ -227,7 +227,7 @@ private fun LottoGenerate(latest: LottoDraw?, draws: List<LottoDraw>, goMine: ()
     if (result.isNotEmpty()) SCard {
         result.forEachIndexed { gi, g ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("ABCDE"[gi].toString(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f), modifier = Modifier.width(18.dp))
+                Text(('A' + gi).toString(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f), modifier = Modifier.width(18.dp))
                 g.forEachIndexed { bi, n -> PopBall(n, roll, gi * 6 + bi); Spacer(Modifier.width(4.dp)) }
                 Spacer(Modifier.weight(1f))
                 if (hc.first.isNotEmpty()) Text("🔥${g.count { it in hc.first }}🧊${g.count { it in hc.second }}", fontSize = 10.sp,
@@ -242,7 +242,7 @@ private fun LottoGenerate(latest: LottoDraw?, draws: List<LottoDraw>, goMine: ()
                 repo.saveMyLotto(Lotto.nextRound(), result, "생성", batchKey); saved = result.indices.toSet(); msg = "제${Lotto.nextRound()}회 내 번호에 저장했어요"
             }, enabled = saved.size < result.size) { Text("모두 저장") }
             OutlinedButton(onClick = {
-                val text = "🎱 제${Lotto.nextRound()}회 추천 번호\n" + result.mapIndexed { i, g -> "${"ABCDE"[i]}  ${g.joinToString(" ") { "%2d".format(it) }}" }.joinToString("\n")
+                val text = "🎱 제${Lotto.nextRound()}회 추천 번호\n" + result.mapIndexed { i, g -> "${('A' + i)}  ${g.joinToString(" ") { "%2d".format(it) }}" }.joinToString("\n")
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "공유"))
             }) { Text("공유") }
         }
@@ -347,7 +347,7 @@ private fun LottoMine(draws: List<LottoDraw>, dataVer: Int, refresh: () -> Unit)
                 if (open) {
                     games.forEachIndexed { i, m ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("ABCDE".getOrElse(i) { ' ' }.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            Text(('A' + i).toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f), modifier = Modifier.width(18.dp))
                             m.nums.forEach { n -> Ball(n, 28.dp, dim = d != null && n !in d.nums && n != d.bonus, ring = d != null && n == d.bonus); Spacer(Modifier.width(3.dp)) }
                             Spacer(Modifier.weight(1f))
