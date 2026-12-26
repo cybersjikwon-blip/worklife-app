@@ -160,6 +160,11 @@ class Repo private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "worklife.d
         get() = prefs.getBoolean("onboarded", false)
         set(v) { prefs.edit().putBoolean("onboarded", v).apply() }
 
+    // 하단 '카드' 탭 보이기/숨기기 (기본 사용). 끄면 탭과 홈 바로가기에서 숨김
+    var showCardTab: Boolean
+        get() = prefs.getBoolean("showCardTab", true)
+        set(v) { prefs.edit().putBoolean("showCardTab", v).apply() }
+
     // ───────── 근태 ─────────
     fun saveDay(r: DayRecord) {
         logDay(r.day, "저장 ${r.status.label} ${r.checkIn?.hhmm() ?: "-"}~${r.checkOut?.hhmm() ?: "-"} [${r.source.label}]" +

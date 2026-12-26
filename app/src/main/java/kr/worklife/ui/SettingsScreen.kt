@@ -44,6 +44,7 @@ fun SettingsScreen(version: Int, bump: () -> Unit, modifier: Modifier) {
         CloudCard(bump)
         BackupCard(bump)
         VoiceCard()
+        DisplayCard(bump)
         WidgetCard()
         UpdateCard(version, bump)
         PermissionCard(version, bump)
@@ -162,6 +163,18 @@ private fun BackupCard(bump: () -> Unit) {
 }
 
 /** 퇴근 음성: 켜기 / 진동 모드에서도 재생 / 테스트 */
+@Composable
+private fun DisplayCard(bump: () -> Unit) {
+    val ctx = LocalContext.current
+    val repo = Repo.get(ctx)
+    var card by remember { mutableStateOf(repo.showCardTab) }
+    SCard {
+        CardTitle("화면 · 탭")
+        SwitchRow("아래 '카드' 탭 보이기", card) { card = it; repo.showCardTab = it; bump() }
+        Text("카드 사용내역을 안 쓰면 꺼서 탭을 숨길 수 있어요. 자동 합산 기능은 그대로예요.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+    }
+}
+
 @Composable
 private fun VoiceCard() {
     val ctx = LocalContext.current

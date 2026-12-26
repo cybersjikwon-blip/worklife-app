@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kr.worklife.R
 import kr.worklife.bg.*
+import kr.worklife.data.Repo
 import java.time.YearMonth
 
 class MainActivity : ComponentActivity() {
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
         CardIngest.rebind(this) // 카드 알림 연결 다시 요청
         runCatching { TravelMode.scheduleAll(this); TravelMode.showOngoing(this) } // 여행 중이면 알림 바로가기 유지
         runCatching { Cloud.autoBackup(this) } // 로그인돼 있으면 하루 1번 서버 백업
+        runCatching { Voice.warmUp(this) } // 퇴근 음성 켜져 있으면 TTS 미리 데우기 (알림음으로 빠지지 않게)
     }
 
     private fun afterReady() {
@@ -176,6 +178,10 @@ fun AppRoot(version: Int, tab: Int, setTab: (Int) -> Unit, bump: () -> Unit) {
     LaunchedEffect(pendingApp) { if (pendingApp != null) { openApp = pendingApp; TravelNav.pendingApp.value = null } }
     val tabs = listOf("홈" to Icons.Filled.Home, "근무기록" to Icons.Filled.DateRange,
         "급여" to Icons.Filled.List, "카드" to Icons.Filled.ShoppingCart, "앱" to Icons.Filled.Star, "설정" to Icons.Filled.Settings)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val showCard = remember(version) { Repo.get(ctx).showCardTab }
+    // 카드 탭을 끈 상태에서 그 탭에 있으면 홈으로 돌리기
+    LaunchedEffect(showCard, tab) { if (!showCard && tab == 3) setTab(0) }
     // 뒤로가기 상태: 홈에서 한 번 누르면 '대기', 대기 중 한 번 더 누르면 종료 (메시지 없음)
     var armed by remember { mutableStateOf(false) }
     Scaffold(
@@ -183,6 +189,8 @@ fun AppRoot(version: Int, tab: Int, setTab: (Int) -> Unit, bump: () -> Unit) {
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 tabs.forEachIndexed { i, (label, icon) ->
+                    // 카드 탭(index 3)은 설정에서 끄면 숨김 (인덱스는 그대로 유지)
+                    if (i == 3 && !showCard) return@forEachIndexed
                     NavigationBarItem(selected = tab == i, onClick = { armed = false; setTab(i) },
                         icon = { Icon(icon, label) }, label = { Text(label, fontSize = 11.sp, maxLines = 1) })
                 }

@@ -52,7 +52,13 @@ fun RecordsScreen(version: Int, bump: () -> Unit, ym: YearMonth, setYm: (YearMon
         Text("근무 ${recs.count { it.status == Status.WORK && it.checkOut != null }}일 · 결근 ${recs.count { it.status == Status.ABSENT }} · " +
                 "연차 ${days(recs.sumOf { leaveWeight(it) })} · 연장 ${hmShort(tot)}",
             Modifier.padding(horizontal = 24.dp, vertical = 8.dp), fontSize = 14.sp)
-        LazyColumn(Modifier.fillMaxSize()) {
+        // 이 달을 열면 오늘이 화면 가운데쯤 보이게 스크롤 (과거 달이면 맨 위 그대로)
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val todayIdx = recs.indexOfFirst { it.day == today }
+        LaunchedEffect(ym, c.id, recs.size) {
+            if (todayIdx >= 0) listState.scrollToItem(maxOf(0, todayIdx - 2))
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(recs, key = { it.day.toString() }) { r -> DayRow(c, r, today) { editing = r } }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -74,7 +80,9 @@ private fun DayRow(c: Company, r: DayRecord, today: LocalDate, onClick: () -> Un
     val ot = overtimeMin(c, r)
     val faded = r.status == Status.HOLIDAY || r.day.isAfter(today)
     val alpha = if (faded) .45f else 1f
-    SCard(Modifier, onClick = onClick) {
+    val isToday = r.day == today
+    SCard(Modifier, onClick = onClick, color = if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else null) {
+        if (isToday) Text("오늘", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.width(58.dp)) {
                 Text("${r.day.dayOfMonth}", fontSize = 20.sp, fontWeight = FontWeight.Bold,

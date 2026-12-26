@@ -308,8 +308,9 @@ fun HomeScreen(version: Int, bump: () -> Unit, modifier: Modifier, goSettings: (
         }
 
         // ── 바로가기: 파스텔 알약 2줄 (옆으로 넘김)
-        val items = listOf(
-                Triple("📅", "근무기록", goRecords), Triple("💰", "급여", goPay), Triple("💳", "카드", goCard),
+        val items = listOfNotNull(
+                Triple("📅", "근무기록", goRecords), Triple("💰", "급여", goPay),
+                if (repo.showCardTab) Triple("💳", "카드", goCard) else null,
                 Triple("🌴", "연차", goRecords), Triple("🎡", "점심 룰렛", goFun),
                 Triple("⏱", "퇴근 시각", { if (canAct) pickCheckout() }),
                 Triple("↩️", "퇴근 취소", { if (done && !field) { Engine.resumeWork(ctx); Tracker.oneShot(ctx) { bump() }; bump() } }),
@@ -348,7 +349,7 @@ fun HomeScreen(version: Int, bump: () -> Unit, modifier: Modifier, goSettings: (
             Triple("💵", if (dday == 0L) "오늘 급여일!" else "급여일 D-$dday", "${np.payDate.monthValue}/${np.payDate.dayOfMonth} · 예상 ${won(data.nextPayslip.net)}") to goPay,
             Triple("⏱", "이번 주 연장 ${hmShort(sm.weekMin)}", "+${won(sm.weekPay)}") to goRecords,
             Triple("📈", "이번 달 연장 ${hmShort(sm.monthMin)}", "+${won(sm.monthPay)}") to goRecords,
-            data.cardTotal?.let { Triple("💳", "카드 ${won(it.toInt())}", data.cardLabel) to goCard },
+            if (repo.showCardTab) data.cardTotal?.let { Triple("💳", "카드 ${won(it.toInt())}", data.cardLabel) to goCard } else null,
             Triple("🌴", "남은 연차 ${days(lv.remaining)}", "사용 ${days(lv.used)} / 전체 ${days(lv.total)}") to goRecords,
             Triple("🏅", if (data.pay.bonus > 0) "만근 예정" else "만근 ${data.pay.bonusStatus}", "출근 ${sm.attendedDays}/${sm.workdaysSoFar}일") to goRecords)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

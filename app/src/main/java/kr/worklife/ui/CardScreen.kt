@@ -4,9 +4,11 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,6 +27,7 @@ import kr.worklife.data.Repo
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
 
 private fun wonL(v: Long) = "%,d원".format(v)
 private val CancelRed = Color(0xFFE5484D)
@@ -240,8 +243,11 @@ fun CardScreen(version: Int, bump: () -> Unit, modifier: Modifier) {
             var listMode by remember { mutableStateOf("month") }
             var listFrom by remember { mutableStateOf(today.withDayOfMonth(1)) }
             var listTo by remember { mutableStateOf(today) }
+            var pickYm by remember { mutableStateOf(YearMonth.from(today)) }   // '달 선택'에서 고른 달
             val (lf, lt) = when (listMode) {
                 "last" -> today.minusMonths(1).withDayOfMonth(1).let { it to it.plusMonths(1).minusDays(1) }
+                "pick" -> pickYm.atDay(1) to pickYm.atEndOfMonth()
+                "bymonth" -> today.minusMonths(11).withDayOfMonth(1) to today   // 최근 12개월 묶어 월별 집계
                 "span" -> from to to
                 "custom" -> (if (listTo.isBefore(listFrom)) listTo to listFrom else listFrom to listTo)
                 else -> today.withDayOfMonth(1) to today
@@ -249,15 +255,24 @@ fun CardScreen(version: Int, bump: () -> Unit, modifier: Modifier) {
             val listTxs = remember(version, tick, lf, lt) { repo.cardTxs(lf, lt) }
             if (filter == -2) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("month" to "이번 달", "last" to "지난 달", "span" to "합산 기간", "custom" to "직접 지정").forEach { (k, l) ->
+                    listOf("month" to "이번 달", "last" to "지난 달", "pick" to "달 선택", "bymonth" to "월별", "span" to "합산 기간", "custom" to "직접 지정").forEach { (k, l) ->
                         FilterChip(listMode == k, { listMode = k; showN = 30 }, label = { Text(l) })
                     }
+                }
+                // '달 선택': ◀ 2026년 11월 ▶ (가운데를 누르면 달력에서 고르기)
+                if (listMode == "pick") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = { pickYm = pickYm.minusMonths(1) }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("◀") }
+                    TextButton(onClick = { pickDate(ctx, pickYm.atDay(1)) { pickYm = YearMonth.from(it) } }, modifier = Modifier.weight(1f)) {
+                        Text("${pickYm.year}년 ${pickYm.monthValue}월", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(onClick = { if (pickYm.isBefore(YearMonth.from(today))) pickYm = pickYm.plusMonths(1) },
+                        enabled = pickYm.isBefore(YearMonth.from(today)), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("▶") }
                 }
                 if (listMode == "custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { pickDate(ctx, listFrom) { listFrom = it } }, Modifier.weight(1f)) { Text("📅 ${listFrom.monthValue}/${listFrom.dayOfMonth}부터") }
                     OutlinedButton(onClick = { pickDate(ctx, listTo) { listTo = it } }, Modifier.weight(1f)) { Text("📅 ${listTo.monthValue}/${listTo.dayOfMonth}까지") }
                 }
-                Text("${lf.monthValue}/${lf.dayOfMonth} ~ ${lt.monthValue}/${lt.dayOfMonth} 내역", fontSize = 12.sp,
+                if (listMode != "bymonth") Text("${lf.monthValue}/${lf.dayOfMonth} ~ ${lt.monthValue}/${lt.dayOfMonth} 내역", fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f), modifier = Modifier.padding(vertical = 4.dp))
             }
             // 검색 (가맹점·메모) + 메모 안 한 2만원 이상만 보기
@@ -276,6 +291,37 @@ fun CardScreen(version: Int, bump: () -> Unit, modifier: Modifier) {
                     else -> cardIncluded(t, people, bcOnly) && matchPerson(t, people) == filter && inRange(t, pRanges.getOrElse(filter) { from to to })
                 }
             }
+            if (filter == -2 && listMode == "bymonth") {
+                // 월별 집계: 최근 12개월, 합산 대상만 더해서 달별로 (누르면 그 달 상세로)
+                val byMonth = shown.groupBy { YearMonth.from(it.ts) }.toSortedMap(compareByDescending { it })
+                if (byMonth.isEmpty()) Text("최근 1년 승인 내역이 없어요.", fontSize = 14.sp)
+                byMonth.forEach { (ym, l) ->
+                    val inc = l.filter { cardIncluded(it, people, bcOnly) }
+                    Row(Modifier.fillMaxWidth().clickable { listMode = "pick"; pickYm = ym; showN = 30 }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${ym.year}년 ${ym.monthValue}월", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(wonL(inc.sumOf { it.amount }), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("${inc.size}건", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
+                        }
+                        Text("  ›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .4f))
+                    }
+                    HorizontalDivider()
+                }
+                val recent = byMonth.entries.take(6).toList().asReversed()
+                if (recent.size >= 2) {
+                    Spacer(Modifier.height(8.dp))
+                    val maxV = recent.maxOf { (_, l) -> l.filter { cardIncluded(it, people, bcOnly) }.sumOf { t -> t.amount } }.coerceAtLeast(1)
+                    Row(Modifier.fillMaxWidth().height(90.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                        recent.forEach { (ym, l) ->
+                            val v = l.filter { cardIncluded(it, people, bcOnly) }.sumOf { t -> t.amount }
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                                Box(Modifier.fillMaxWidth(.7f).height((78 * v / maxV).toInt().coerceAtLeast(2).dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
+                                Text("${ym.monthValue}월", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
+                            }
+                        }
+                    }
+                }
+            } else {
             if (shown.isEmpty()) Text(if (CardIngest.hasNotiAccess(ctx)) "이 기간 승인 내역이 없어요." else "알림 접근을 켜거나 아래에서 지난 내역을 불러오면 채워져요.", fontSize = 14.sp)
             var lastDay: LocalDate? = null
             val dayTotals = remember(shown) { shown.groupBy { it.ts.toLocalDate() }.mapValues { (_, l) -> l.filter { cardIncluded(it, people, bcOnly) }.let { it.size to it.sumOf { t -> t.amount } } } }
@@ -310,6 +356,7 @@ fun CardScreen(version: Int, bump: () -> Unit, modifier: Modifier) {
                 }
             }
             if (shown.size > showN) TextButton(onClick = { showN += 30 }) { Text("더 보기 (${shown.size - showN}건)") }
+            }
         }
 
         // ── 불러오기·설정
